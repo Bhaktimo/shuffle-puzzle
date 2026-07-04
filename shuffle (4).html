@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>SHUFFLE — Two Hand Select</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700&family=Space+Mono:wght@400;700&display=swap');
+  :root{--accent:#C44A2C;--green:#2C6E49;--muted:#8A8276;--ink:#1C1A17;--bg:#F4F0EA;--line:#DCD5C8;}
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;overflow:hidden;background:#000;}
+
+  /* CAMERA SCREEN */
+  #cameraScreen{position:fixed;inset:0;display:flex;flex-direction:column;background:#000;}
+  #camWrap{position:relative;flex:1;overflow:hidden;}
+  #video{
+    position:absolute;inset:0;width:100%;height:100%;
+    object-fit:cover;transform:scaleX(-1);
+  }
+  #overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;}
+
+  /* top bar */
+  #topBar{
+    position:absolute;top:0;left:0;right:0;z-index:10;
+    display:flex;justify-content:space-between;align-items:center;
+    padding:12px 16px;
+    background:linear-gradient(to bottom,rgba(0,0,0,.7),transparent);
+    pointer-events:none;
+  }
+  .title{font-family:'Fraunces',serif;font-size:22px;color:#fff;letter-spacing:-.01em;}
+  .title em{color:var(--accent);font-style:normal;}
+  #camSwitch{
+    pointer-events:all;
+    background:rgba(255,255,255,.15);border:none;color:#fff;
+    border-radius:50%;width:36px;height:36px;font-size:18px;cursor:pointer;
+  }
+
+  /* diff strip */
+  #diffStrip{
+    position:absolute;top:70px;right:12px;z-index:10;
+    display:flex;flex-direction:column;gap:6px;
+  }
+  .diff-btn{
+    width:44px;padding:8px 4px;text-align:center;
+    border:1px solid rgba(255,255,255,.2);border-radius:3px;cursor:pointer;
+    font-family:'Space Mono',monospace;font-size:11px;
+    color:rgba(255,255,255,.5);background:rgba(0,0,0,.4);
+  }
+  .diff-btn.active{border-color:var(--accent);background:rgba(196,74,44,.25);color:#fff;font-weight:700;}
+
+  /* status pill */
+  #statusPill{
+    position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:10;
+    background:rgba(0,0,0,.65);backdrop-filter:blur(6px);
+    color:#fff;font-size:12px;letter-spacing:.07em;
+    padding:9px 20px;border-radius:100px;
+    text-align:center;pointer-events:none;white-space:nowrap;
+  }
+  #statusPill span{display:block;font-size:10px;color:rgba(255,255,255,.45);margin-top:2px;}
+
+  /* CONFIRM BAR */
+  #confirmBar{
+    position:absolute;bottom:0;left:0;right:0;z-index:11;
+    background:rgba(14,13,11,.88);backdrop-filter:blur(8px);
+    padding:16px;display:none;flex-direction:column;gap:10px;
+  }
+  #confirmBar.show{display:flex;}
+  .clabel{font-size:11px;color:rgba(255,255,255,.5);letter-spacing:.08em;}
+  .cbig{font-family:'Fraunces',serif;font-size:20px;color:#fff;margin-top:2px;}
+  .cbtn-row{display:flex;gap:10px;}
+  .cbtn-redo{
+    flex:1;background:transparent;color:rgba(255,255,255,.5);
+    border:1px solid rgba(255,255,255,.2);border-radius:4px;
+    padding:13px;font-family:'Space Mono',monospace;font-size:13px;cursor:pointer;
+  }
+  .cbtn-solve{
+    flex:2;background:var(--accent);color:#fff;border:none;border-radius:4px;
+    padding:13px;font-family:'Space Mono',monospace;font-size:13px;font-weight:700;cursor:pointer;
+  }
+
+  /* LOAD SCREEN */
+  #loadScreen{
+    position:fixed;inset:0;background:#000;z-index:50;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#fff;
+  }
+  .load-title{font-family:'Fraunces',serif;font-size:26px;letter-spacing:-.01em;}
+  .load-title em{color:var(--accent);font-style:normal;}
+  .load-sub{font-size:12px;color:rgba(255,255,255,.45);font-family:'Space Mono',monospace;letter-spacing:.08em;}
+  .spinner{width:36px;height:36px;border:3px solid rgba(255,255,255,.15);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+
+  /* GAME SCREEN */
+  #gameScreen{position:fixed;inset:0;display:none;flex-direction:column;background:var(--bg);color:var(--ink);font-family:'Space Mono',monospace;}
+  #gameTop{padding:12px 16px 10px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);flex-shrink:0;}
+  #gameTop .gtitle{font-family:'Fraunces',serif;font-size:20px;}
+  #gameTop .gtitle em{color:var(--accent);font-style:normal;}
+  .hud{display:flex;gap:20px;}
+  .hud .stat{font-size:10px;color:var(--muted);text-align:center;}
+  .hud .stat b{color:var(--ink);font-size:15px;display:block;font-family:'Fraunces',serif;}
+  #boardArea{flex:1;display:flex;align-items:center;justify-content:center;padding:14px;overflow:hidden;}
+  #boardWrap{position:relative;width:100%;max-width:520px;aspect-ratio:1/1;background:#0E0D0B;border-radius:6px;overflow:hidden;}
+  #board{position:absolute;inset:0;display:grid;gap:2px;background:#0E0D0B;}
+  .tile{background-size:cover;cursor:pointer;position:relative;}
+  .tile.empty{background:#0E0D0B!important;cursor:default;}
+  .tile:active:not(.empty){filter:brightness(1.15);}
+  .tile .num{position:absolute;top:2px;left:4px;font-size:9px;color:rgba(255,255,255,.4);pointer-events:none;}
+  #peekBtn{position:absolute;top:8px;right:8px;z-index:5;background:rgba(0,0,0,.55);color:#fff;border:none;border-radius:3px;padding:6px 10px;font-size:10px;font-family:'Space Mono',monospace;cursor:pointer;}
+  #prevOverlay{position:absolute;inset:0;background-size:cover;background-position:center;display:none;z-index:4;}
+  #prevOverlay.show{display:block;}
+  #winBanner{display:none;text-align:center;padding:14px;}
+  #winBanner.show{display:block;}
+  #winBanner .wt{font-family:'Fraunces',serif;font-size:22px;color:var(--green);}
+  #winBanner .ws{font-size:11px;color:var(--muted);margin-top:4px;}
+  #gameBottom{padding:12px 16px;border-top:1px solid var(--line);display:flex;gap:10px;flex-shrink:0;}
+  #gameBottom button{flex:1;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:3px;padding:11px;font-family:'Space Mono',monospace;font-size:12px;cursor:pointer;}
+  canvas#snapCv{display:none;}
+</style>
+</head>
+<body>
+
+<!-- LOADING -->
+<div id="loadScreen">
+  <div class="load-title">SHUFFLE<em>.</em></div>
+  <div class="spinner"></div>
+  <div class="load-sub" id="loadMsg">LOADING HAND MODEL…</div>
+</div>
+
+<!-- CAMERA -->
+<div id="cameraScreen" style="display:none;">
+  <div id="camWrap">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="overlay"></canvas>
+    <div id="topBar">
+      <div class="title">SHUFFLE<em>.</em></div>
+      <button id="camSwitch">⟳</button>
+    </div>
+    <div id="diffStrip">
+      <div class="diff-btn" data-n="3">3×3</div>
+      <div class="diff-btn active" data-n="4">4×4</div>
+      <div class="diff-btn" data-n="5">5×5</div>
+      <div class="diff-btn" data-n="6">6×6</div>
+    </div>
+    <div id="statusPill">
+      SHOW BOTH HANDS
+      <span id="statusSub">Index fingers = corners of your selection</span>
+    </div>
+    <div id="confirmBar">
+      <div><div class="clabel">AREA SELECTED</div><div class="cbig" id="confirmSize">—</div></div>
+      <div class="cbtn-row">
+        <button class="cbtn-redo" id="redoBtn">✕ REDO</button>
+        <button class="cbtn-solve" id="solveBtn">MAKE PUZZLE →</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- GAME -->
+<div id="gameScreen">
+  <div id="gameTop">
+    <div class="gtitle">SHUFFLE<em>.</em></div>
+    <div class="hud">
+      <div class="stat">MOVES<b id="moveCount">0</b></div>
+      <div class="stat">TIME<b id="timeCount">0:00</b></div>
+    </div>
+  </div>
+  <div id="boardArea">
+    <div id="boardWrap">
+      <button id="peekBtn">HOLD TO PEEK</button>
+      <div id="board"></div>
+      <div id="prevOverlay"></div>
+    </div>
+  </div>
+  <div id="winBanner"><div class="wt">SOLVED ✓</div><div class="ws" id="winStats"></div></div>
+  <div id="gameBottom">
+    <button id="backBtn">← SELECT AGAIN</button>
+    <button id="reshuffleBtn">RESHUFFLE</button>
+  </div>
+</div>
+<canvas id="snapCv"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script>
+/* ══════════════════════════════════
+   STATE
+══════════════════════════════════ */
+const g = {
+  n: 4,
+  facingMode: 'user',
+  stream: null, mpCamera: null,
+  // hands: array of {x,y} for each detected index fingertip (canvas coords)
+  fingers: [],          // up to 2 points
+  // dwell-to-confirm
+  dwellStart: null,
+  DWELL_MS: 1500,       // hold both hands still for 1.5s to confirm
+  MOVE_THRESH: 0.025,   // normalised movement threshold for "still"
+  prevFingers: [],
+  // confirmed selection
+  confirmed: false,
+  selA: null, selB: null,
+  // game
+  imageData: null,
+  tiles:[], emptyPos:0, emptyValue:0,
+  moves:0, startTime:null, timerId:null, won:false
+};
+
+/* DOM */
+const loadScreen   = document.getElementById('loadScreen');
+const loadMsg      = document.getElementById('loadMsg');
+const cameraScreen = document.getElementById('cameraScreen');
+const gameScreen   = document.getElementById('gameScreen');
+const video        = document.getElementById('video');
+const overlayCv    = document.getElementById('overlay');
+const ctx          = overlayCv.getContext('2d');
+const statusPill   = document.getElementById('statusPill');
+const statusSub    = document.getElementById('statusSub');
+const confirmBar   = document.getElementById('confirmBar');
+const confirmSize  = document.getElementById('confirmSize');
+const redoBtn      = document.getElementById('redoBtn');
+const solveBtn     = document.getElementById('solveBtn');
+const camSwitch    = document.getElementById('camSwitch');
+const snapCv       = document.getElementById('snapCv');
+const board        = document.getElementById('board');
+const moveCount    = document.getElementById('moveCount');
+const timeCount    = document.getElementById('timeCount');
+const peekBtn      = document.getElementById('peekBtn');
+const prevOverlay  = document.getElementById('prevOverlay');
+const winBanner    = document.getElementById('winBanner');
+const winStats     = document.getElementById('winStats');
+const backBtn      = document.getElementById('backBtn');
+const reshuffleBtn = document.getElementById('reshuffleBtn');
+
+/* ══════════════════════════════════
+   DIFFICULTY
+══════════════════════════════════ */
+document.querySelectorAll('.diff-btn').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.diff-btn').forEach(x => x.classList.remove('active'));
+  b.classList.add('active');
+  g.n = parseInt(b.dataset.n);
+}));
+
+/* ══════════════════════════════════
+   CANVAS SYNC
+══════════════════════════════════ */
+function syncCanvas() {
+  overlayCv.width  = overlayCv.offsetWidth;
+  overlayCv.height = overlayCv.offsetHeight;
+}
+new ResizeObserver(syncCanvas).observe(overlayCv);
+
+/* ══════════════════════════════════
+   MEDIAPIPE
+══════════════════════════════════ */
+let hands;
+function initMediaPipe() {
+  hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+  hands.setOptions({
+    maxNumHands: 2,          // ← both hands
+    modelComplexity: 1,
+    minDetectionConfidence: 0.65,
+    minTrackingConfidence: 0.55
+  });
+  hands.onResults(onHandResults);
+  loadMsg.textContent = 'STARTING CAMERA…';
+  startCamera();
+}
+
+async function startCamera() {
+  try {
+    if (g.mpCamera) { g.mpCamera.stop(); g.mpCamera = null; }
+    if (g.stream)   { g.stream.getTracks().forEach(t => t.stop()); }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: g.facingMode, width:{ideal:1280}, height:{ideal:720} }, audio: false
+    });
+    g.stream = stream;
+    video.srcObject = stream;
+    await new Promise(r => video.onloadedmetadata = r);
+    video.play();
+    g.mpCamera = new Camera(video, {
+      onFrame: async () => { await hands.send({ image: video }); },
+      width: 1280, height: 720
+    });
+    g.mpCamera.start();
+    loadScreen.style.display = 'none';
+    cameraScreen.style.display = 'flex';
+    syncCanvas();
+    resetSelection();
+  } catch(e) {
+    loadMsg.textContent = 'CAMERA ACCESS DENIED — CHECK PERMISSIONS';
+  }
+}
+
+camSwitch.addEventListener('click', () => {
+  g.facingMode = g.facingMode === 'user' ? 'environment' : 'user';
+  startCamera();
+});
+
+/* ══════════════════════════════════
+   HAND RESULTS — core logic
+══════════════════════════════════ */
+function onHandResults(results) {
+  const cw = overlayCv.width, ch = overlayCv.height;
+  ctx.clearRect(0, 0, cw, ch);
+
+  if (g.confirmed) {
+    // Just keep the frozen overlay visible
+    redrawConfirmed(cw, ch);
+    return;
+  }
+
+  const lms = results.multiHandLandmarks || [];
+
+  // Collect index fingertips for each detected hand (landmark 8)
+  // Video is CSS mirrored (scaleX -1), so mirror x: canvas_x = (1 - norm_x) * cw
+  g.fingers = lms.map(hand => ({
+    x: (1 - hand[8].x) * cw,
+    y: hand[8].y * ch,
+    // full landmarks for skeleton
+    lm: hand
+  }));
+
+  // Draw skeletons
+  g.fingers.forEach((f, i) => drawSkeleton(f.lm, cw, ch, i));
+
+  // Draw fingertip cursors
+  g.fingers.forEach((f, i) => drawCursor(f.x, f.y, i));
+
+  if (g.fingers.length < 2) {
+    g.dwellStart = null;
+    g.prevFingers = [];
+    const count = g.fingers.length;
+    setStatus(
+      count === 0 ? 'SHOW BOTH HANDS' : 'SHOW YOUR OTHER HAND TOO',
+      'Index fingers = corners of selection'
+    );
+    return;
+  }
+
+  // Two hands detected — draw live selection box
+  const A = g.fingers[0], B = g.fingers[1];
+  drawSelectionBox(A.x, A.y, B.x, B.y, cw, ch);
+
+  // Dwell detection: are both fingers staying still?
+  const isStill = checkStill(A, B, cw, ch);
+  if (isStill) {
+    if (!g.dwellStart) g.dwellStart = performance.now();
+    const elapsed = performance.now() - g.dwellStart;
+    const progress = Math.min(elapsed / g.DWELL_MS, 1);
+
+    setStatus('HOLD STILL TO CONFIRM', `${Math.ceil((1-progress) * 1.5 + 0.1).toFixed(1)}s`);
+    drawDwellRing(A.x, A.y, B.x, B.y, progress);
+
+    if (elapsed >= g.DWELL_MS) {
+      confirmSelection(A.x, A.y, B.x, B.y, cw, ch);
+    }
+  } else {
+    g.dwellStart = null;
+    const dx = Math.round(Math.abs(B.x - A.x)), dy = Math.round(Math.abs(B.y - A.y));
+    setStatus('FRAME YOUR SELECTION', `${dx} × ${dy} — hold still to confirm`);
+  }
+
+  g.prevFingers = [{x: A.x, y: A.y}, {x: B.x, y: B.y}];
+}
+
+function checkStill(A, B, cw, ch) {
+  if (g.prevFingers.length < 2) return false;
+  const threshold = g.MOVE_THRESH * cw;
+  const dA = Math.hypot(A.x - g.prevFingers[0].x, A.y - g.prevFingers[0].y);
+  const dB = Math.hypot(B.x - g.prevFingers[1].x, B.y - g.prevFingers[1].y);
+  return dA < threshold && dB < threshold;
+}
+
+/* ══════════════════════════════════
+   CONFIRM SELECTION
+══════════════════════════════════ */
+function confirmSelection(ax, ay, bx, by, cw, ch) {
+  g.confirmed = true;
+  g.selA = {x:ax, y:ay};
+  g.selB = {x:bx, y:by};
+
+  // Show frozen overlay
+  ctx.clearRect(0,0,cw,ch);
+  redrawConfirmed(cw,ch);
+
+  // Update confirm bar
+  const vw = video.videoWidth || cw, vh = video.videoHeight || ch;
+  const scaleX = vw/cw, scaleY = vh/ch;
+  const pw = Math.round(Math.abs(bx-ax)*scaleX);
+  const ph = Math.round(Math.abs(by-ay)*scaleY);
+  confirmSize.textContent = `${pw} × ${ph} px`;
+  confirmBar.classList.add('show');
+  setStatus('SELECTION LOCKED', 'Tap MAKE PUZZLE below');
+}
+
+function redrawConfirmed(cw, ch) {
+  if (!g.selA || !g.selB) return;
+  const {x:ax,y:ay} = g.selA, {x:bx,y:by} = g.selB;
+
+  // dark overlay outside selection
+  const sx=Math.min(ax,bx), sy=Math.min(ay,by);
+  const sw=Math.abs(bx-ax), sh=Math.abs(by-ay);
+  ctx.fillStyle='rgba(0,0,0,0.55)';
+  ctx.fillRect(0,0,cw,ch);
+  ctx.clearRect(sx,sy,sw,sh);
+
+  // selection box
+  ctx.strokeStyle='#fff';
+  ctx.lineWidth=2.5;
+  ctx.strokeRect(sx,sy,sw,sh);
+
+  // corner dots
+  ctx.fillStyle='#C44A2C';
+  [[ax,ay],[bx,by],[ax,by],[bx,ay]].forEach(([x,y])=>{
+    ctx.beginPath(); ctx.arc(x,y,7,0,Math.PI*2); ctx.fill();
+  });
+}
+
+/* ══════════════════════════════════
+   DRAWING HELPERS
+══════════════════════════════════ */
+function drawSelectionBox(ax, ay, bx, by, cw, ch) {
+  const sx=Math.min(ax,bx), sy=Math.min(ay,by);
+  const sw=Math.abs(bx-ax), sh=Math.abs(by-ay);
+
+  // dark outside
+  ctx.fillStyle='rgba(0,0,0,0.45)';
+  ctx.fillRect(0,0,cw,ch);
+  ctx.clearRect(sx,sy,sw,sh);
+
+  // border
+  ctx.strokeStyle='rgba(255,255,255,0.9)';
+  ctx.lineWidth=2;
+  ctx.setLineDash([]);
+  ctx.strokeRect(sx,sy,sw,sh);
+
+  // diagonal line between fingertips (shows the connection)
+  ctx.beginPath();
+  ctx.moveTo(ax,ay); ctx.lineTo(bx,by);
+  ctx.strokeStyle='rgba(255,255,255,0.15)';
+  ctx.lineWidth=1;
+  ctx.setLineDash([4,4]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function drawDwellRing(ax, ay, bx, by, progress) {
+  // draw countdown ring on each fingertip
+  [[ax,ay],[bx,by]].forEach(([x,y])=>{
+    ctx.beginPath();
+    ctx.arc(x, y, 20, -Math.PI/2, -Math.PI/2 + progress * Math.PI*2);
+    ctx.strokeStyle='#C44A2C';
+    ctx.lineWidth=3;
+    ctx.stroke();
+  });
+}
+
+const CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],
+  [0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],[0,17]
+];
+const HAND_COLORS = ['rgba(100,200,255,0.25)', 'rgba(255,180,100,0.25)'];
+
+function drawSkeleton(lm, cw, ch, idx) {
+  const color = HAND_COLORS[idx] || 'rgba(255,255,255,0.2)';
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  CONNECTIONS.forEach(([a,b])=>{
+    ctx.beginPath();
+    ctx.moveTo((1-lm[a].x)*cw, lm[a].y*ch);
+    ctx.lineTo((1-lm[b].x)*cw, lm[b].y*ch);
+    ctx.stroke();
+  });
+  lm.forEach(p=>{
+    ctx.beginPath();
+    ctx.arc((1-p.x)*cw, p.y*ch, 2.5, 0, Math.PI*2);
+    ctx.fillStyle=color.replace('0.25','0.5');
+    ctx.fill();
+  });
+}
+
+const CURSOR_COLORS = ['#60C8FF', '#FFB464'];
+function drawCursor(x, y, idx) {
+  const col = CURSOR_COLORS[idx] || '#fff';
+  // outer ring
+  ctx.beginPath(); ctx.arc(x,y,18,0,Math.PI*2);
+  ctx.strokeStyle=col+'88'; ctx.lineWidth=2; ctx.stroke();
+  // inner dot
+  ctx.beginPath(); ctx.arc(x,y,7,0,Math.PI*2);
+  ctx.fillStyle=col; ctx.fill();
+  // label
+  ctx.fillStyle='rgba(0,0,0,0.6)';
+  const label = idx===0?'L':'R';
+  ctx.font='bold 9px Space Mono,monospace';
+  ctx.fillText(label, x-4, y+4);
+}
+
+/* ══════════════════════════════════
+   STATUS
+══════════════════════════════════ */
+function setStatus(main, sub) {
+  statusPill.firstChild.textContent = main;
+  statusSub.textContent = sub;
+}
+
+/* ══════════════════════════════════
+   REDO / SOLVE
+══════════════════════════════════ */
+function resetSelection() {
+  g.confirmed = false;
+  g.selA = g.selB = null;
+  g.dwellStart = null;
+  g.prevFingers = [];
+  confirmBar.classList.remove('show');
+  setStatus('SHOW BOTH HANDS', 'Index fingers = corners of selection');
+}
+
+redoBtn.addEventListener('click', resetSelection);
+
+solveBtn.addEventListener('click', () => {
+  if (!g.selA || !g.selB) return;
+  const cw=overlayCv.width, ch=overlayCv.height;
+  const vw=video.videoWidth, vh=video.videoHeight;
+  if (!vw||!vh) return;
+
+  const scaleX=vw/cw, scaleY=vh/ch;
+  // un-mirror x: canvas_x=(1-norm_x)*cw → norm_x=1-canvas_x/cw → video_x=norm_x*vw
+  const x1c=Math.min(g.selA.x,g.selB.x), x2c=Math.max(g.selA.x,g.selB.x);
+  const y1c=Math.min(g.selA.y,g.selB.y), y2c=Math.max(g.selA.y,g.selB.y);
+  const vx1=Math.max(0, (1-x2c/cw)*vw), vx2=Math.min(vw, (1-x1c/cw)*vw);
+  const vy1=Math.max(0, y1c*scaleY),     vy2=Math.min(vh, y2c*scaleY);
+  const sx=Math.round(vx1), sy=Math.round(vy1);
+  const sw=Math.round(vx2-vx1), sh=Math.round(vy2-vy1);
+
+  const out=720;
+  snapCv.width=out; snapCv.height=out;
+  const sctx=snapCv.getContext('2d');
+  sctx.drawImage(video,sx,sy,sw,sh,0,0,out,out);
+  g.imageData=snapCv.toDataURL('image/jpeg',.92);
+
+  if (g.mpCamera) { g.mpCamera.stop(); g.mpCamera=null; }
+  if (g.stream)   { g.stream.getTracks().forEach(t=>t.stop()); }
+
+  cameraScreen.style.display='none';
+  gameScreen.style.display='flex';
+  setupBoard();
+});
+
+/* ══════════════════════════════════
+   PUZZLE
+══════════════════════════════════ */
+function setupBoard(){
+  const n=g.n, total=n*n;
+  board.style.gridTemplateColumns=`repeat(${n},1fr)`;
+  board.style.gridTemplateRows=`repeat(${n},1fr)`;
+  prevOverlay.style.backgroundImage=`url(${g.imageData})`;
+  g.emptyValue=total-1;
+  let order=Array.from({length:total},(_,i)=>i);
+  order=shuffleSolvable(order,n);
+  g.tiles=order; g.moves=0; g.won=false;
+  moveCount.textContent='0'; timeCount.textContent='0:00';
+  winBanner.classList.remove('show');
+  clearInterval(g.timerId);
+  g.startTime=Date.now();
+  g.timerId=setInterval(()=>{
+    if(g.won)return;
+    const s=Math.floor((Date.now()-g.startTime)/1000);
+    timeCount.textContent=`${Math.floor(s/60)}:${(s%60).toString().padStart(2,'0')}`;
+  },1000);
+  renderBoard();
+}
+function shuffleSolvable(arr,n){
+  let a=arr.slice(),ei=n*n-1;
+  for(let i=0;i<n*n*40;i++){const nb=nbrs(ei,n),sw=nb[Math.floor(Math.random()*nb.length)];[a[ei],a[sw]]=[a[sw],a[ei]];ei=sw;}
+  g.emptyPos=ei;return a;
+}
+function nbrs(pos,n){const r=Math.floor(pos/n),c=pos%n,res=[];if(r>0)res.push(pos-n);if(r<n-1)res.push(pos+n);if(c>0)res.push(pos-1);if(c<n-1)res.push(pos+1);return res;}
+function renderBoard(){
+  const n=g.n;board.innerHTML='';
+  g.tiles.forEach((val,pos)=>{
+    const div=document.createElement('div');div.style.position='relative';
+    if(val===g.emptyValue){div.className='tile empty';}
+    else{
+      div.className='tile';
+      const tr=Math.floor(val/n),tc=val%n;
+      div.style.backgroundImage=`url(${g.imageData})`;
+      div.style.backgroundSize=`${n*100}% ${n*100}%`;
+      div.style.backgroundPosition=`${n>1?(tc/(n-1))*100:0}% ${n>1?(tr/(n-1))*100:0}%`;
+      const num=document.createElement('div');num.className='num';num.textContent=val+1;div.appendChild(num);
+      div.addEventListener('click',()=>tryMove(pos));
+      div.addEventListener('touchend',e=>{e.preventDefault();tryMove(pos);});
+    }
+    board.appendChild(div);
+  });
+}
+function tryMove(pos){
+  if(g.won)return;
+  if(!nbrs(pos,g.n).includes(g.emptyPos))return;
+  [g.tiles[pos],g.tiles[g.emptyPos]]=[g.tiles[g.emptyPos],g.tiles[pos]];
+  g.emptyPos=pos;g.moves++;moveCount.textContent=g.moves;renderBoard();
+  if(g.tiles.every((v,i)=>v===i)){
+    g.won=true;clearInterval(g.timerId);
+    const s=Math.floor((Date.now()-g.startTime)/1000);
+    winStats.textContent=`${g.moves} moves · ${Math.floor(s/60)}:${(s%60).toString().padStart(2,'0')}`;
+    winBanner.classList.add('show');
+  }
+}
+['mousedown','touchstart'].forEach(ev=>peekBtn.addEventListener(ev,e=>{e.preventDefault();prevOverlay.classList.add('show');}));
+['mouseup','mouseleave','touchend'].forEach(ev=>peekBtn.addEventListener(ev,()=>prevOverlay.classList.remove('show')));
+backBtn.addEventListener('click',()=>{clearInterval(g.timerId);gameScreen.style.display='none';cameraScreen.style.display='flex';startCamera();});
+reshuffleBtn.addEventListener('click',setupBoard);
+
+window.addEventListener('load', initMediaPipe);
+</script>
+</body>
+</html>
